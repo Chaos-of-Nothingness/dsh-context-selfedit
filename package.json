@@ -1,0 +1,53 @@
+{
+  "name": "dsh-context-selfedit",
+  "version": "0.19.1",
+  "description": "dsh-context-selfedit: model-driven, layered, reversible rewriting of the model's own context. Literal rules and the automatic fallback share per-session depthN.json files. Includes context_replace/delete/read/check tools, provider-usage-anchored auto compression, transient context status, an oversized-image guard that keeps the original log and attachments untouched, and a gate that disables native compaction.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/replace.test.mjs test/search.test.mjs test/plugin.test.mjs test/auto-compress.test.mjs test/pressure.test.mjs test/auto-plugin.test.mjs test/gate.test.mjs test/context-status.test.mjs test/guidance.test.mjs test/check-tool.test.mjs test/image-guard.test.mjs",
+    "benchmark": "node benchmark/rules.mjs"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./gate": "./gate.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "gate.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT",
+  "author": "Chaos-of-Nothingness <2784658052@qq.com>",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "context",
+    "context-engineering",
+    "self-context",
+    "context-editing",
+    "llm-agents"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Chaos-of-Nothingness/dsh-context-selfedit.git"
+  },
+  "homepage": "https://github.com/Chaos-of-Nothingness/dsh-context-selfedit#readme",
+  "bugs": {
+    "url": "https://github.com/Chaos-of-Nothingness/dsh-context-selfedit/issues"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

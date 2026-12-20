@@ -1,0 +1,38 @@
+# dsh-context-selfedit owns request-level automatic context compression.
+# The gate disables DSH's native LLM compaction (including nested rows inside
+# agent presets) and makes every preset wait until that gate is active.
+# Patch rows replace the whole `inject` list rather than appending, so keep the
+# existing entries of a preset here if a future DSH release adds some.
+- insert:
+    - id: context-selfedit-compaction-gate
+      name: dsh-context-selfedit/gate
+    - id: context-selfedit
+      name: dsh-context-selfedit
+      config:
+        contextStatus:
+          enabled: true
+        imageGuard:
+          enabled: true
+          maxImageBytes: 700000
+        autoCompress:
+          enabled: true
+          triggerRatio: 0.8
+          targetRatio: 0.5
+          minKeptMessages: 2
+- id: compaction-basic
+  config:
+    auto: false
+- id: command-compact
+  disabled: true
+- id: preset-standard
+  inject: [contextSelfEditCompactionPolicy]
+- id: preset-chat
+  inject: [contextSelfEditCompactionPolicy]
+- id: preset-ptc
+  inject: [contextSelfEditCompactionPolicy]
+- id: preset-minimal
+  inject: [contextSelfEditCompactionPolicy]
+- id: preset-cordis
+  inject: [contextSelfEditCompactionPolicy]
+- id: preset-swarm
+  inject: [contextSelfEditCompactionPolicy]

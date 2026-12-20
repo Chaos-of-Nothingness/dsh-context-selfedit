@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Context Self-Edit",
+    "description": "Let the model directly manage and rewrite its own context: layered literal rules, reversible per-block replacements, a usage-anchored automatic fallback, and an oversized-image guard. context_replace edits rules, context_delete_rule removes them, context_read_original searches originals or rewritten views, and context_check diagnoses rule files. Rewrites touch only the request copy; session logs and attachments stay intact.",
+    "detail": "docs/DETAIL.md"
+  }
+}

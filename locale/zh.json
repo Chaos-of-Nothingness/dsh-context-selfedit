@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "上下文自编辑",
+    "description": "上下文自编辑：让模型直接管理并改写自己的上下文；分层字面量规则、可回查可逐条恢复的替换、自动压缩兜底与超大图片护栏。模型用 context_replace 新增或更新规则、context_delete_rule 删除规则、context_read_original 按原文或替换后文本反查、context_check 检查规则文件；自动压缩遵守提供方 usage 锚定的上下文压力。规则只改请求副本，不改会话日志和附件。",
+    "detail": "docs/DETAIL.md"
+  }
+}
