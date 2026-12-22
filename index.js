@@ -26,7 +26,7 @@
  * confirmation or returned original text would immediately be rewritten again
  * on the next model call.
  */
-import { extractContextUnits, loadRulesSync, rewriteRequest } from './lib/replace.js'
+import { collectExemptToolCallIds, extractContextUnits, iterateContextUnits, loadRulesSync, rewriteRequest } from './lib/replace.js'
 import { createReadOriginalTool, READ_ORIGINAL_TOOL_NAME } from './lib/original-tool.js'
 import { createReplaceTool, REPLACE_TOOL_NAME, appendRulesToDepthSync, stripLegacyAutoRulesSync } from './lib/replace-tool.js'
 import { createDeleteRuleTool, DELETE_RULE_TOOL_NAME } from './lib/delete-tool.js'
@@ -71,16 +71,33 @@ function appendContextNotices(options, notices) {
  * actually sent after rewriting.
  */
 function buildSnapshot(originalOptions, visibleOptions, rules) {
-  const originalUnits = extractContextUnits(originalOptions)
-  const visibleUnits = visibleOptions === originalOptions ? originalUnits : extractContextUnits(visibleOptions)
+  const originalUnits = [...iterateContextUnits(originalOptions)]
+  const visibleUnits = visibleOptions === originalOptions ? originalUnits : [...iterateContextUnits(visibleOptions)]
   const visibleByLocation = new Map(visibleUnits.map((unit) => [unit.location, unit.text]))
+  const messages = Array.isArray(originalOptions?.messages) ? originalOptions.messages : []
+  const exemptByToolName = collectExemptToolCallIds(messages, EXEMPT_TOOL_NAMES)
+  let latestTurn = 0
+  for (const message of messages) if (message?.role === 'user') latestTurn += 1
   return {
-    units: originalUnits.map((unit) => ({
-      location: unit.location,
-      original: unit.text,
-      visible: visibleByLocation.get(unit.location) ?? unit.text,
-      turn: unit.turn,
-    })),
+    latestTurn,
+    units: originalUnits.map((unit) => {
+      const message = unit.messageIndex === undefined ? undefined : messages[unit.messageIndex]
+      const toolCallId = unit.role === 'tool' && typeof message?.toolCallId === 'string' ? message.toolCallId : undefined
+      return {
+        location: unit.location,
+        original: unit.text,
+        visible: visibleByLocation.get(unit.location) ?? unit.text,
+        turn: unit.turn,
+        step: unit.step,
+        source: unit.source,
+        ...(unit.role === undefined ? {} : { role: unit.role }),
+        contentKind: unit.contentKind,
+        ...(unit.messageIndex === undefined ? {} : { messageIndex: unit.messageIndex }),
+        ...(unit.blockIndex === undefined ? {} : { blockIndex: unit.blockIndex }),
+        ...(toolCallId === undefined ? {} : { toolCallId }),
+        ...(toolCallId !== undefined && exemptByToolName?.has(toolCallId) ? { exemptByToolName: true } : {}),
+      }
+    }),
     rules: rules.map((rule) => ({
       from: rule.from,
       to: rule.to,
@@ -91,6 +108,7 @@ function buildSnapshot(originalOptions, visibleOptions, rules) {
       ...(rule.flags === undefined || rule.flags === '' ? {} : { flags: rule.flags }),
       ...(rule.whole_word === true ? { whole_word: true } : {}),
       ...(Array.isArray(rule.turns) && rule.turns.length > 0 ? { turns: [...rule.turns] } : {}),
+      ...(Array.isArray(rule.steps) && rule.steps.length > 0 ? { steps: [...rule.steps] } : {}),
       ...(Array.isArray(rule.lines) && rule.lines.length > 0 ? { lines: [...rule.lines] } : {}),
     })),
   }
@@ -110,6 +128,8 @@ export function apply(ctx, config = {}) {
   const notifiedOversizedImages = new Set()
   /** @type {Map<string, ReturnType<typeof buildSnapshot>>} */
   const snapshots = new Map()
+  /** Successfully resolved model windows by session, last write wins. */
+  const sessionWindows = new Map()
   /** Resolved model windows, keyed by provider and model. */
   const windowPromises = new Map()
   /**
@@ -159,9 +179,18 @@ export function apply(ctx, config = {}) {
   }
 
   async function resolveAutoWindow(options) {
-    if (autoConfig.contextWindow !== undefined) return autoConfig.contextWindow
-    if (typeof ctx.llm.resolveModelInfo !== 'function') return undefined
-    if (typeof options.provider !== 'string' || typeof options.model !== 'string') return undefined
+    const sessionId = typeof options?.sessionId === 'string' && options.sessionId.length > 0 ? options.sessionId : undefined
+    const remember = (window) => {
+      if (Number.isInteger(window) && window > 0 && sessionId !== undefined) sessionWindows.set(sessionId, window)
+      return window
+    }
+    const forget = () => {
+      if (sessionId !== undefined) sessionWindows.delete(sessionId)
+      return undefined
+    }
+    if (autoConfig.contextWindow !== undefined) return remember(autoConfig.contextWindow)
+    if (typeof ctx.llm.resolveModelInfo !== 'function') return forget()
+    if (typeof options.provider !== 'string' || typeof options.model !== 'string') return forget()
     const key = `${options.provider}\u0000${options.model}`
     let pending = windowPromises.get(key)
     if (pending === undefined) {
@@ -175,10 +204,10 @@ export function apply(ctx, config = {}) {
       windowPromises.set(key, pending)
     }
     try {
-      return await pending
+      return remember(await pending)
     } catch {
       windowPromises.delete(key)
-      return undefined
+      return forget()
     }
   }
 
@@ -249,10 +278,11 @@ export function apply(ctx, config = {}) {
     return typeof cwd === 'string' && cwd.length > 0 ? cwd : undefined
   }
 
-  ctx.tools.register(createReadOriginalTool(snapshots, protectedCallIds))
-  ctx.tools.register(createReplaceTool({ resolveWorkspace, protectedCallIds, snapshots }))
-  ctx.tools.register(createDeleteRuleTool({ resolveWorkspace, protectedCallIds }))
-  ctx.tools.register(createCheckTool({ resolveWorkspace, protectedCallIds, snapshots }))
+  const resolveWindowTokens = (sessionId) => sessionWindows.get(sessionId)
+  ctx.tools.register(createReadOriginalTool(snapshots, protectedCallIds, resolveWindowTokens))
+  ctx.tools.register(createReplaceTool({ resolveWorkspace, protectedCallIds, snapshots, resolveWindowTokens }))
+  ctx.tools.register(createDeleteRuleTool({ resolveWorkspace, protectedCallIds, resolveWindowTokens }))
+  ctx.tools.register(createCheckTool({ resolveWorkspace, protectedCallIds, snapshots, resolveWindowTokens }))
 
   ctx.on('llm/stream', function contextManager(options, next) {
     if (options === null || typeof options !== 'object' || rewrittenRequests.has(options)) return next()

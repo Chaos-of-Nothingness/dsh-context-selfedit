@@ -25,8 +25,8 @@
 
 | 工具 | 用途 | 常用参数 |
 | --- | --- | --- |
-| `context_replace` | 新增或更新一条规则，或把旧内容总结为短文本 | `from`、`to`、`depth`、`whole_word`、`turns`、`lines`、`allow_multiple` |
-| `context_delete_rule` | 删除一条规则，让对应原文恢复 | `line` + `depth`，或唯一的 `from` |
+| `context_replace` | 新增或更新规则；可省略 from，按 turns/steps 范围整块生成规则 | `from?`、`to`、`depth`、`whole_word`、`turns`/`turn_range`、`steps`/`step_range`、`lines`、`kinds`、`include_current_turn`、`allow_multiple` |
+| `context_delete_rule` | 删除一条规则，让对应原文恢复 | `line` + `depth`，或唯一的 `from`（可配 turns/steps/lines） |
 | `context_read_original` | 只读检索最新请求的原文快照，按原文或替换后文本反查 | `query`、`search_in`、`depth`、`whole_word`、`max_results`、`context_chars` |
 | `context_check` | 只读诊断规则文件，并可 dry-run 最近快照检查应用冲突 | `depth`、`max_issues`、`include_retired`、`check_snapshot` |
 
@@ -35,6 +35,13 @@
 ```js
 // 把一段旧内容改成更短、保留结论的表述
 context_replace({ from: "很长的旧原文……", to: "简短摘要：已完成 X，关键结论 Y。" })
+
+// 省略 from：把第 2–4 回合的所有可替换整块统一整理为摘要
+// 新规则仍是普通 {from, to, line, turns:[2,3,4]}；默认不包含当前回合
+context_replace({ turn_range: { start: 2, end: 4 }, to: "旧回合摘要" })
+
+// 或按请求内 assistant 生成步筛选；lines 可作为交集进一步收窄
+context_replace({ step_range: { start: 1, end: 3 }, lines: [2, 3], to: "更早的上下文" })
 
 // 只展开自动压缩的某一块
 context_delete_rule({ line: 17, depth: 3 })
@@ -74,15 +81,18 @@ context_check({})
     {"from":"内部代号：小鲸鱼","to":"项目代号：蓝鲸","line":4},
     {"from":"旧称呼","to":"新称呼","line":5,"whole_word":true},
     {"from":"待删除的过时说明","to":"","line":6},
-    {"from":"某个旧计划","to":"计划摘要","line":7,"turns":[3,4],"lines":[1,3]}
+    {"from":"某个旧计划","to":"计划摘要","line":7,"turns":[3,4],"steps":[2],"lines":[1,3]}
   ]
 }
 ```
 
-- `from` 必须是非空字符串，`to` 可以为空字符串表示删除；只支持字面量，元字符、`$1` 等都按普通字符处理。
-- `whole_word: true` 只匹配不被 Unicode 字母、数字或下划线包围的整词。
-- `turns` 按模型请求中的 `role:"user"` 消息边界计回合；`lines` 按该 depth 输入文本的物理行筛选；两者同时给出时取交集。
+- `from` 必须是非空字符串，`to` 可以为空字符串表示删除；只支持字面量，元字符、`$1` 等都按普通字符处理。`context_replace` 省略 `from` 时进入筛选生成模式：必须给 `to` 和 `turns`/`turn_range`/`steps`/`step_range` 至少一个范围，`lines` 只能取交集；生成的每条规则仍是普通整块字面量规则。空块、纯空白、`from===to` 会跳过；默认排除当前回合、system/developer 和受保护管理工具结果；`tool-call.arguments` 的 `to` 自动包装为合法 JSON 对象 `{"replaced":to}`。整批命中校验与同层冲突全部通过后才一次写入，任何子串/范围外命中、重复命中（未允许 `allow_multiple`）或冲突都不会落盘。
+- `whole_word: true` 只匹配不被 Unicode 字母、数字或下划线包围的整词；筛选生成模式拒绝非空 `flags` 或 `whole_word:true`。
+- `turns` 按模型请求中的 `role:"user"` 消息边界计回合；`steps` 是只从 `options.messages` 计算的请求内 assistant-generation ordinal（顶层/前置 system 为 0；assistant 消息取已完成 assistant 数；紧随其后的 tool 结果继承该步；user/developer 等对话输入指向下一生成步；无对话上下文为 0），不等同于官方全日志 `sessionStats` 步数。`lines` 按该 depth 输入文本的物理行筛选；同时给出时取交集。
+- `turns`/`steps`/`lines` 为正整数去重升序数组（各最多 10000 项）。精确和生成模式都可用闭区间 `turn_range:{start,end}`、`step_range:{start,end}`；区间与同类数组互斥、宽度最多 10000，写入普通规则时展开为数组。
 - 兼容旧字面量选项 `flags` 仅保留 `i` 大小写忽略；不再支持 `mode:"regex"` 或 `m/s` 正则标志。磁盘上的旧正则条目会被保留但忽略，不会阻止其他规则和自动兜底工作。
+- 文本预算随已解析模型窗口动态调整：单条 `from`、`to` 和 `context_read_original.query` 各自估算 tokens ≤ `floor(windowTokens×10%)`；未知窗口回退原硬上限（from/to 20000 字符、query 400 字符）。删除规则与 `context_check` 的超预算提示使用同一预算。
+- `context_read_original` 的 `max_results` 最多 100（默认 5）、`context_chars` 最多 2000（默认 120）；输出字符预算已知窗口取 `max(6000, floor(windowTokens×10%))`，未知窗口为 6000。
 - 其他会话和子代理看不到本会话的规则；`context_read_original` 等管理工具自己的结果也不会被规则改写。
 
 ## 自动压缩兜底
@@ -112,8 +122,8 @@ autoCompress:
 
 ## 可观测与安全边界
 
-- **临时占用提示**：`contextStatus.enabled` 默认开启。每轮在请求副本末尾追加一条 `<context_status>`，显示总窗口、当前用量、占用百分比和整理提醒；不写入会话历史，不进入原文快照。
-- **常驻系统提示**：通过 `ctx.systemPrompt.section` 注册 `context-selfedit:guidance`，提醒模型先读后改、每次检查 `context_replace` 的返回、提前持续整理上下文。若工具报错，规则没有写入。
+- **临时占用提示**：`contextStatus.enabled` 默认开启。每轮在请求副本末尾追加一条 `<context_status>`，显示总窗口、当前用量、占用百分比和整理提醒：要求模型必须主动管理上下文、优化占用，尽可能保持在 25% 以下；到达 80% 时触发自动压缩兜底；不写入会话历史，不进入原文快照。
+- **常驻系统提示**：通过 `ctx.systemPrompt.section` 注册 `context-selfedit:guidance`，提醒模型先读后改、每次检查 `context_replace` 的返回，并积极主动地提前、持续整理上下文。若工具报错，规则没有写入。
 - **逐块容错**：`context_replace` 写入前会按最近快照预检 `allow_multiple` 和同层重叠。若手改文件导致应用错误，只跳过出错文本块并通过临时 `<context_manager_warning>` 告诉模型，其余规则和自动压缩继续工作。
 - **超大图片护栏**：`imageGuard.enabled: true`、`imageGuard.maxImageBytes: 700000`。超过上限的图片块在本轮请求副本中换成文字占位并附加提醒；会话日志和附件原文件不变。可按模型路由调整阈值或关闭。
 - **接管原生压缩**：bundle gate 禁用原生 `compaction-basic` 与 `/compact`，让本插件单独负责请求级压缩。如果同时使用其他上下文压缩器，只保留一个并重启 DSH。
