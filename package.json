@@ -1,6 +1,6 @@
 {
   "name": "dsh-context-selfedit",
-  "version": "0.19.1",
+  "version": "0.20.0",
   "description": "dsh-context-selfedit: model-driven, layered, reversible rewriting of the model's own context. Literal rules and the automatic fallback share per-session depthN.json files. Includes context_replace/delete/read/check tools, provider-usage-anchored auto compression, transient context status, an oversized-image guard that keeps the original log and attachments untouched, and a gate that disables native compaction.",
   "type": "module",
   "scripts": {
